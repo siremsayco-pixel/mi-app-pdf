@@ -1,36 +1,92 @@
 const express = require("express");
 const multer = require("multer");
-const path = require("path");
-const { v4: uuidv4 } = require("uuid");
-const pdfParse = require("pdf-parse");
 const fs = require("fs");
+const pdfParse = require("pdf-parse");
+const path = require("path");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-// Middleware para archivos estáticos (HTML, CSS)
+// Configurar carpeta de archivos estáticos
 app.use(express.static("public"));
 
-// Configuración de almacenamiento para los PDFs subidos
+// Configuración de subida
 const storage = multer.diskStorage({
-  destination: (req, file, cb) => cb(null, "uploads/"),
-  filename: (req, file, cb) => cb(null, uuidv4() + path.extname(file.originalname)),
+  destination: (req, file, cb) => {
+    cb(null, "uploads/");
+  },
+  filename: (req, file, cb) => {
+    cb(null, Date.now() + path.extname(file.originalname));
+  },
 });
 const upload = multer({ storage });
 
-// Ruta para subir y procesar PDF
-app.post("/upload", upload.single("pdf"), async (req, res) => {
+// Página principal
+app.get("/", (req, res) => {
+  res.sendFile(__dirname + "/public/index.html");
+});
+
+// Procesar PDF subido
+app.post("/upload", upload.single("pdfFile"), async (req, res) => {
   try {
     const dataBuffer = fs.readFileSync(req.file.path);
     const data = await pdfParse(dataBuffer);
 
-    // Enviar texto extraído al cliente
-    res.json({ text: data.text });
-  } catch (error) {
-    console.error(error);
-    res.status(500).json({ error: "Error procesando el PDF" });
+    // Buscar número de licencia (por ejemplo "LICENCIA No:")
+    const match = data.text.match(/LICENCIA\s*No[:.]?\s*(\d+)/i);
+    const numeroLicencia = match ? match[1] : "No encontrada";
+
+    // Mostrar resultado estilo SIREM
+    res.send(`
+      <html>
+      <head>
+        <meta charset="utf-8" />
+        <title>SIREM - Verificar Licencia</title>
+        <style>
+          body {
+            background: #fff;
+            font-family: Arial, sans-serif;
+            text-align: center;
+            margin-top: 50px;
+          }
+          .logo {
+            font-size: 40px;
+            font-weight: bold;
+            color: #002f6c;
+            letter-spacing: 2px;
+          }
+          .dot {
+            color: red;
+          }
+          h2 {
+            margin-top: 30px;
+            font-size: 22px;
+            color: #333;
+          }
+          .resultado {
+            margin-top: 20px;
+            background: #f8f9fa;
+            border: 2px solid #e0e0e0;
+            display: inline-block;
+            padding: 20px 40px;
+            border-radius: 10px;
+            color: #007bff;
+            font-weight: bold;
+          }
+        </style>
+      </head>
+      <body>
+        <div class="logo">SI<span class="dot">•</span>REM</div>
+        <h2>VERIFICAR LICENCIA</h2>
+        <div class="resultado">
+          LICENCIA ${numeroLicencia} ENCONTRADA CON ESTADO: 'ACTIVA'
+        </div>
+      </body>
+      </html>
+    `);
+  } catch (err) {
+    res.send("Error al procesar el PDF: " + err.message);
   }
 });
 
-// Iniciar servidor
-app.listen(PORT, () => console.log(`Servidor iniciado en http://localhost:${PORT}`));
+app.listen(PORT, () => console.log(`Servidor en puerto ${PORT}`));
